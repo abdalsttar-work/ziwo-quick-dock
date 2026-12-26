@@ -8,6 +8,7 @@
   // DOM
   const statusPill = document.getElementById("statusPill");
   const statusLabel = document.getElementById("statusLabel");
+  const headerShortcutBtn = document.getElementById("headerShortcutBtn");
   const themeBtn = document.getElementById("themeBtn");
   const themeIcon = document.getElementById("themeIcon");
   const settingsBtn = document.getElementById("settingsBtn");
@@ -17,10 +18,12 @@
 
   const openBtn = document.getElementById("openBtn");
   const openBtnLabel = document.getElementById("openBtnLabel");
+  const shortcutBadge = document.getElementById("shortcutBadge");
   const minimizeBtn = document.getElementById("minimizeBtn");
   const dialForm = document.getElementById("dialForm");
   const dialInput = document.getElementById("dialInput");
   const workspaceHost = document.getElementById("workspaceHost");
+  const changeShortcutLink = document.getElementById("changeShortcutLink");
   const editUrlLink = document.getElementById("editUrlLink");
 
   const settingsForm = document.getElementById("settingsForm");
@@ -30,6 +33,7 @@
   const autoDialToggle = document.getElementById("autoDialToggle");
   const presetBtns = Array.from(document.querySelectorAll(".preset-btn"));
   const shortcutBtn = document.getElementById("shortcutBtn");
+  const settingsShortcutSub = document.getElementById("settingsShortcutSub");
   const saveSettingsBtn = document.getElementById("saveSettingsBtn");
   const toastEl = document.getElementById("toast");
 
@@ -117,7 +121,25 @@
     });
   }
 
+  function openShortcutsPage() {
+    chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
+  }
+
+  async function loadLiveShortcut() {
+    if (!chrome.commands || !chrome.commands.getAll) return;
+    try {
+      const commands = await chrome.commands.getAll();
+      const cmd = commands.find((c) => c.name === "toggle-ziwo");
+      const label = cmd && cmd.shortcut ? cmd.shortcut : "Not set";
+      shortcutBadge.textContent = label;
+      settingsShortcutSub.textContent = `Current: ${label}`;
+    } catch {
+      // keep default
+    }
+  }
+
   async function refreshStatus() {
+    loadLiveShortcut();
     const res = await chrome.runtime.sendMessage({ type: "GET_STATUS" });
     if (!res) return;
     settings = { ...settings, ...(res.settings || {}) };
@@ -190,8 +212,12 @@
     });
   });
 
-  shortcutBtn.addEventListener("click", () => {
-    chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
+  headerShortcutBtn.addEventListener("click", openShortcutsPage);
+  changeShortcutLink.addEventListener("click", openShortcutsPage);
+  shortcutBtn.addEventListener("click", openShortcutsPage);
+  shortcutBadge.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openShortcutsPage();
   });
 
   settingsForm.addEventListener("submit", async (e) => {
@@ -210,7 +236,7 @@
     // Request optional host permission for non-*.ziwo.io custom domains so auto-dial works
     try {
       const parsed = new URL(normalized);
-      if (!parsed.hostname.endsWith(".ziwo.io")) {
+      if (!parsed.hostname.endsWith(".ziwo.io") && !parsed.hostname.endsWith(".aswat.co")) {
         const originPattern = `${parsed.origin}/*`;
         const already = await chrome.permissions.contains({ origins: [originPattern] });
         if (!already) {

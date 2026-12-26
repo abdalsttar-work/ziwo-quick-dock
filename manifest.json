@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
   "name": "ZIWO Quick Dock",
-  "version": "1.0.0",
-  "description": "Keep your ZIWO softphone one shortcut away across all Chrome windows, plus right-click Click-to-Call on any phone number.",
+  "version": "1.1.0",
+  "description": "Keep your ZIWO softphone one shortcut away across all Chrome windows, plus instant right-click Click-to-Call.",
   "permissions": [
     "storage",
     "contextMenus",
     "scripting"
   ],
   "host_permissions": [
-    "https://*.ziwo.io/*"
+    "https://*.ziwo.io/*",
+    "https://*.aswat.co/*"
   ],
   "optional_host_permissions": [
     "https://*/*",

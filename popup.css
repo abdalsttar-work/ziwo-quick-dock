@@ -355,7 +355,19 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 225px;
+  max-width: 175px;
+}
+
+.strip-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.strip-sep {
+  color: var(--text-subtle);
+  font-size: 10px;
 }
 
 .text-link {

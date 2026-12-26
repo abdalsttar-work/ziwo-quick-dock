@@ -26,6 +26,19 @@
       </div>
 
       <div class="header-actions">
+        <button id="headerShortcutBtn" class="icon-btn" title="Change keyboard shortcut" aria-label="Change keyboard shortcut">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2" ry="2"></rect>
+            <path d="M6 8h.001"></path>
+            <path d="M10 8h.001"></path>
+            <path d="M14 8h.001"></path>
+            <path d="M18 8h.001"></path>
+            <path d="M8 12h.001"></path>
+            <path d="M12 12h.001"></path>
+            <path d="M16 12h.001"></path>
+            <path d="M7 16h10"></path>
+          </svg>
+        </button>
         <button id="themeBtn" class="icon-btn" title="Switch theme" aria-label="Switch theme">
           <svg id="themeIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="9"></circle>
@@ -53,7 +66,7 @@
             </svg>
             <span id="openBtnLabel">Open ZIWO</span>
           </span>
-          <kbd class="kbd">Alt+Shift+Z</kbd>
+          <kbd id="shortcutBadge" class="kbd" title="Click to change shortcut">Alt+Shift+Z</kbd>
         </button>
 
         <button id="minimizeBtn" class="btn-icon-outline hidden" title="Hide ZIWO (keeps call active)" aria-label="Minimize ZIWO">
@@ -88,7 +101,11 @@
       <!-- Workspace Info Footer Strip -->
       <div class="workspace-strip">
         <span id="workspaceHost" class="workspace-host" title="Configured ZIWO workspace"></span>
-        <button id="editUrlLink" class="text-link" type="button">Edit URL</button>
+        <div class="strip-links">
+          <button id="changeShortcutLink" class="text-link" type="button">Shortcut</button>
+          <span class="strip-sep">•</span>
+          <button id="editUrlLink" class="text-link" type="button">Edit URL</button>
+        </div>
       </div>
     </main>
 
@@ -138,9 +155,9 @@
         <div class="shortcut-row">
           <div>
             <span class="toggle-title">Popup Shortcut</span>
-            <span class="toggle-sub">Show / hide from any Chrome window</span>
+            <span id="settingsShortcutSub" class="toggle-sub">Current: Alt+Shift+Z</span>
           </div>
-          <button type="button" id="shortcutBtn" class="btn-subtle">Customize</button>
+          <button type="button" id="shortcutBtn" class="btn-subtle">Change Shortcut</button>
         </div>
 
         <button type="submit" id="saveSettingsBtn" class="btn-save">Save &amp; Open ZIWO</button>

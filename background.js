@@ -222,6 +222,88 @@ async function waitForTabReady(tabId, timeoutMs = 10000) {
   });
 }
 
+async function tryMainWorldApiDial(tabId, phoneNumber) {
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      world: "MAIN",
+      func: (phone) => {
+        try {
+          if (window.ZIWO && window.ZIWO.calls && typeof window.ZIWO.calls.startCall === "function") {
+            window.ZIWO.calls.startCall(phone);
+            return { dialed: true, method: "ZIWO.calls.startCall" };
+          }
+          if (window.ZIWO && typeof window.ZIWO.startCall === "function") {
+            window.ZIWO.startCall(phone);
+            return { dialed: true, method: "ZIWO.startCall" };
+          }
+          if (typeof window.startCall === "function") {
+            window.startCall(phone);
+            return { dialed: true, method: "window.startCall" };
+          }
+          if (typeof window.clickToCall === "function") {
+            window.clickToCall(phone);
+            return { dialed: true, method: "window.clickToCall" };
+          }
+        } catch {
+          // fall through to DOM dialer
+        }
+        return { dialed: false };
+      },
+      args: [phoneNumber],
+    });
+    const hit = (results || []).find((r) => r && r.result && r.result.dialed);
+    return hit ? hit.result : { dialed: false };
+  } catch {
+    return { dialed: false };
+  }
+}
+
+async function tryDomDial(tabId, phoneNumber, autoDial) {
+  await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    files: ["dialer.js"],
+  });
+
+  const results = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    func: async (phone, shouldAutoDial) => {
+      if (typeof window.__ziwoQuickDial === "function") {
+        return await window.__ziwoQuickDial(phone, { autoDial: shouldAutoDial, showFeedback: true });
+      }
+      return { dialed: false, filled: false };
+    },
+    args: [phoneNumber, autoDial],
+  });
+
+  const list = (results || []).map((r) => r && r.result).filter(Boolean);
+  const dialed = list.find((r) => r.dialed);
+  if (dialed) return dialed;
+  const filled = list.find((r) => r.filled);
+  if (filled) return filled;
+  return { dialed: false, filled: false };
+}
+
+async function showTopToast(tabId, text, tone = "info") {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId, allFrames: false },
+      files: ["dialer.js"],
+    });
+    await chrome.scripting.executeScript({
+      target: { tabId, allFrames: false },
+      func: (msg, t) => {
+        if (typeof window.__ziwoShowToast === "function") {
+          window.__ziwoShowToast(msg, t);
+        }
+      },
+      args: [text, tone],
+    });
+  } catch {
+    // ignore
+  }
+}
+
 async function dialNumberInZiwo(rawNumber) {
   const number = extractPhoneNumber(rawNumber);
   if (!number) {
@@ -234,35 +316,38 @@ async function dialNumberInZiwo(rawNumber) {
   }
 
   const settings = await getSettings();
+  const autoDial = settings.autoDial !== false;
 
   if (result.newlyCreated) {
     await waitForTabReady(result.tabId, 12000);
-    // Give the ZIWO SPA a brief moment to mount its dialpad
-    await new Promise((r) => setTimeout(r, 1400));
   }
 
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId: result.tabId, allFrames: false },
-      files: ["dialer.js"],
-    });
+  // Poll cleanly so freshly-loaded SPA / webphone frames finish mounting
+  const maxAttempts = result.newlyCreated ? 14 : 4;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (autoDial) {
+      const apiRes = await tryMainWorldApiDial(result.tabId, number);
+      if (apiRes.dialed) {
+        await showTopToast(result.tabId, `Calling ${number}...`, "success");
+        return { ok: true, number, ...apiRes };
+      }
+    }
 
-    const [{ result: dialResult } = {}] = await chrome.scripting.executeScript({
-      target: { tabId: result.tabId, allFrames: false },
-      func: (phone, autoDial) => {
-        if (typeof window.__ziwoQuickDial === "function") {
-          return window.__ziwoQuickDial(phone, { autoDial });
-        }
-        return { dialed: false, copied: false };
-      },
-      args: [number, Boolean(settings.autoDial)],
-    });
+    try {
+      const domRes = await tryDomDial(result.tabId, number, autoDial);
+      if (domRes.dialed || domRes.filled) {
+        return { ok: true, number, ...domRes };
+      }
+    } catch (err) {
+      console.warn("ZIWO Quick Dock: dialer injection failed:", err);
+      return { ok: true, number, dialed: false, needsHostPermission: true };
+    }
 
-    return { ok: true, number, ...(dialResult || {}) };
-  } catch (err) {
-    console.warn("ZIWO Quick Dock: dialer injection skipped:", err);
-    return { ok: true, number, dialed: false, needsHostPermission: true };
+    await new Promise((r) => setTimeout(r, 500));
   }
+
+  await showTopToast(result.tabId, `Copied ${number} — open ZIWO dialpad & paste`, "warn");
+  return { ok: true, number, dialed: false, filled: false };
 }
 
 // --- Context Menus ---

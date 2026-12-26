@@ -52,8 +52,8 @@ ZIWO relies on active WebRTC audio and microphone permissions. Unlike a standard
 
 ## Customizing the Keyboard Shortcut
 
-- **Default shortcut:** `Alt + Shift + Z`
-- Open **Settings (⚙)** inside the extension → click **Customize**, or go directly to `chrome://extensions/shortcuts`.
+- **Default shortcut:** `Alt + Shift + Z` (displayed live inside the extension)
+- Click the **Keyboard icon** in the header, click the shortcut badge, or open **Settings (⚙) → Change Shortcut** (opens `chrome://extensions/shortcuts` directly).
 
 ---
 
