@@ -8,16 +8,16 @@
       el.id = id;
       Object.assign(el.style, {
         position: "fixed",
-        bottom: "16px",
+        top: "12px",
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: "2147483647",
-        padding: "9px 15px",
+        padding: "8px 14px",
         borderRadius: "999px",
         fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        fontSize: "12.5px",
+        fontSize: "12px",
         fontWeight: "600",
-        boxShadow: "0 8px 24px rgba(0, 0, 0, 0.28)",
+        boxShadow: "0 8px 24px rgba(0, 0, 0, 0.32)",
         transition: "opacity 0.2s ease",
         pointerEvents: "none",
         whiteSpace: "nowrap",
@@ -29,11 +29,11 @@
       el.style.background = "#065f46";
       el.style.color = "#ecfdf5";
     } else if (tone === "warn") {
-      el.style.background = "#1e293b";
-      el.style.color = "#f8fafc";
+      el.style.background = "#7c2d12";
+      el.style.color = "#ffedd5";
     } else {
-      el.style.background = "#0f172a";
-      el.style.color = "#f8fafc";
+      el.style.background = "#1f141b";
+      el.style.color = "#faf7f9";
     }
 
     el.textContent = text;
@@ -42,13 +42,13 @@
     clearTimeout(window.__ziwoToastTimer);
     window.__ziwoToastTimer = setTimeout(() => {
       el.style.opacity = "0";
-    }, 3200);
+    }, 3600);
   }
 
   function isVisible(el) {
     if (!el || el.nodeType !== 1) return false;
     const style = window.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+    if (style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) === 0) {
       return false;
     }
     const rect = el.getBoundingClientRect();
@@ -93,7 +93,7 @@
             }
           });
         } catch {
-          // ignore
+          // ignore invalid selector
         }
       }
     }
@@ -113,18 +113,30 @@
   }
 
   function isExcludedButton(el) {
+    const text = (el.textContent || "").trim();
+    // Exclude Caller ID selector buttons like "Default +971 4 837 2900"
+    if (/\+\d[\d\s-]{4,}/.test(text) || /default/i.test(text)) {
+      return true;
+    }
+
+    // Exclude bottom navigation bar / footer buttons
+    const rect = el.getBoundingClientRect();
+    if (window.innerHeight > 300 && rect.top > window.innerHeight - 62) {
+      return true;
+    }
+
     const sig = [
       el.getAttribute("aria-label") || "",
       el.getAttribute("title") || "",
       el.getAttribute("data-testid") || "",
       el.id || "",
       typeof el.className === "string" ? el.className : "",
-      el.textContent || "",
+      text,
     ]
       .join(" ")
       .toLowerCase();
 
-    return /(hang|end|drop|decline|reject|cancel|close|delete|clear|backspace|mute|hold|history|log|record|transfer|conference|missed|inbound|outbound|settings|logout)/.test(
+    return /(caller|cli|select|dropdown|menu|option|default|hang|end|drop|decline|reject|cancel|close|delete|clear|backspace|mute|hold|history|recent|log|record|transfer|conference|missed|inbound|outbound|settings|logout|nav|tab|footer|chat|intercom|crisp|zendesk|support|flag|country)/.test(
       sig
     );
   }
@@ -137,20 +149,24 @@
     const g = Number(m[2]);
     const b = Number(m[3]);
     const a = m[4] !== undefined ? Number(m[4]) : 1;
-    if (a < 0.35) return false;
-    return g >= 110 && g > r + 22 && g > b + 15;
+    if (a < 0.4) return false;
+    return g >= 120 && g > r + 25 && g > b + 15;
   }
 
   function findKeypadContainer() {
-    const buttons = allDeepElements("button, [role='button'], .digit, .key");
-    const digitButtons = buttons.filter((b) => /^[0-9]$/.test((b.textContent || "").trim()));
-    if (digitButtons.length < 9) return null;
+    const candidates = allDeepElements("button, [role='button'], div, span");
+    const digitEls = candidates.filter((el) => {
+      if (el.children.length > 2) return false;
+      const txt = (el.textContent || "").trim();
+      const firstLine = txt.split(/\s+/)[0];
+      return /^[0-9]$/.test(firstLine) && el.getBoundingClientRect().width <= 120;
+    });
+    if (digitEls.length < 9) return null;
 
-    // Walk up from digit "5" to find the tightest ancestor containing at least 9 digits
-    const five = digitButtons.find((b) => (b.textContent || "").trim() === "5") || digitButtons[0];
+    const five = digitEls.find((b) => (b.textContent || "").trim().startsWith("5")) || digitEls[0];
     let curr = five.parentElement;
-    for (let depth = 0; curr && depth < 6; depth++) {
-      const inside = digitButtons.filter((b) => curr.contains(b));
+    for (let depth = 0; curr && depth < 7; depth++) {
+      const inside = digitEls.filter((b) => curr.contains(b));
       if (inside.length >= 9) return curr;
       curr = curr.parentElement;
     }
@@ -158,6 +174,26 @@
   }
 
   function findDialInput() {
+    const invalidTypes = new Set([
+      "password",
+      "email",
+      "checkbox",
+      "radio",
+      "file",
+      "hidden",
+      "submit",
+      "button",
+    ]);
+
+    const isUsableInput = (el) => {
+      if (!el || el.tagName !== "INPUT" || el.disabled || el.readOnly) return false;
+      if (invalidTypes.has((el.type || "text").toLowerCase())) return false;
+      // Ignore tiny search inputs inside country dropdowns
+      const ph = (el.placeholder || "").toLowerCase();
+      if (ph.includes("search country") || ph.includes("country")) return false;
+      return true;
+    };
+
     const prioritySelectors = [
       'input[type="tel"]',
       'input[inputmode="tel"]',
@@ -165,7 +201,6 @@
       'input[name*="dial" i]',
       'input[name*="number" i]',
       'input[name*="callee" i]',
-      'input[name*="destination" i]',
       'input[id*="phone" i]',
       'input[id*="dial" i]',
       'input[id*="number" i]',
@@ -173,13 +208,11 @@
       'input[placeholder*="number" i]',
       'input[placeholder*="dial" i]',
       'input[placeholder*="call" i]',
+      'input[placeholder*="+"]',
       'input[placeholder*="رقم"]',
-      'input[placeholder*="هاتف"]',
-      'input[placeholder*="اتصال"]',
       'input[aria-label*="phone" i]',
       'input[aria-label*="number" i]',
       'input[aria-label*="dial" i]',
-      'input[aria-label*="call" i]',
       '[class*="dialpad" i] input',
       '[class*="dialer" i] input',
       '[class*="keypad" i] input',
@@ -189,22 +222,13 @@
       'app-dialer input',
     ];
 
-    const invalidTypes = new Set(["password", "email", "checkbox", "radio", "file", "hidden", "submit", "button"]);
-    const isUsableInput = (el) =>
-      el &&
-      el.tagName === "INPUT" &&
-      !el.disabled &&
-      !el.readOnly &&
-      !invalidTypes.has((el.type || "text").toLowerCase());
-
     const matches = queryDeepVisible(prioritySelectors).filter(isUsableInput);
     if (matches.length > 0) return matches[0];
 
-    // Structural fallback: look for an input inside or right near a 0-9 keypad container
     const keypad = findKeypadContainer();
     if (keypad) {
       let scope = keypad;
-      for (let i = 0; scope && i < 4; i++) {
+      for (let i = 0; scope && i < 5; i++) {
         const inputs = Array.from(scope.querySelectorAll("input")).filter(
           (el) => isVisible(el) && isUsableInput(el)
         );
@@ -213,30 +237,33 @@
       }
     }
 
-    // Last resort inside a compact softphone/dialer window (narrow width, single visible text input)
+    // Top-bar phone input fallback (visible input in the top 140px of the dialer window)
     const allInputs = allDeepElements("input").filter(isUsableInput);
-    if (allInputs.length === 1) {
-      const ph = (allInputs[0].placeholder || "").toLowerCase();
-      if (!ph.includes("email") && !ph.includes("user") && !ph.includes("password")) {
-        return allInputs[0];
-      }
-    }
+    const topInput = allInputs.find((el) => {
+      const rect = el.getBoundingClientRect();
+      const ph = (el.placeholder || "").toLowerCase();
+      return (
+        rect.top >= 0 &&
+        rect.top < 150 &&
+        rect.width > 100 &&
+        !ph.includes("email") &&
+        !ph.includes("user") &&
+        !ph.includes("password")
+      );
+    });
+    if (topInput) return topInput;
 
-    return null;
+    return allInputs.length === 1 ? allInputs[0] : null;
   }
 
   function tryOpenDialpad() {
     const toggleSelectors = [
       'button[aria-label*="dialpad" i]',
       'button[aria-label*="keypad" i]',
-      'button[aria-label*="new call" i]',
       'button[title*="dialpad" i]',
       'button[title*="keypad" i]',
-      'button[title*="new call" i]',
       '[data-testid*="dialpad" i]',
       '[data-testid*="keypad" i]',
-      '[class*="dialpad" i]:is(button, a, [role="button"])',
-      '[class*="keypad" i]:is(button, a, [role="button"])',
     ];
     const btns = queryDeepVisible(toggleSelectors).filter((b) => !b.disabled);
     if (btns[0]) {
@@ -244,7 +271,6 @@
       return true;
     }
 
-    // Check Material Icons / icon fonts for "dialpad" or "apps" icon inside clickable button
     const icons = allDeepElements("mat-icon, .material-icons, .material-icons-outlined, i, span");
     for (const icon of icons) {
       const txt = (icon.textContent || "").trim().toLowerCase();
@@ -256,45 +282,123 @@
         }
       }
     }
-
     return false;
   }
 
-  function setNativeInputValue(input, value) {
+  function fillPhoneInput(input, value) {
     input.focus();
-    input.select?.();
 
-    const proto = Object.getPrototypeOf(input);
-    const descriptor =
-      Object.getOwnPropertyDescriptor(proto, "value") ||
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
-
-    if (descriptor && descriptor.set) {
-      descriptor.set.call(input, value);
-    } else {
-      input.value = value;
+    // Method 1: Native browser insertText (best compatibility with Angular ngx-intl-tel-input / Reactive Forms)
+    try {
+      input.select();
+      document.execCommand("selectAll", false, null);
+      document.execCommand("delete", false, null);
+      document.execCommand("insertText", false, value);
+    } catch {
+      // ignore and verify below
     }
 
-    input.dispatchEvent(new InputEvent("input", { bubbles: true, cancelable: true, data: value, inputType: "insertText" }));
+    const expectedDigits = value.replace(/\D/g, "");
+    const actualDigits = (input.value || "").replace(/\D/g, "");
+
+    // Method 2: Native value setter fallback if execCommand didn't populate the digits
+    if (!actualDigits || !actualDigits.endsWith(expectedDigits.slice(-6))) {
+      const proto = Object.getPrototypeOf(input);
+      const descriptor =
+        Object.getOwnPropertyDescriptor(proto, "value") ||
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+
+      if (descriptor && descriptor.set) {
+        descriptor.set.call(input, value);
+      } else {
+        input.value = value;
+      }
+
+      input.dispatchEvent(
+        new InputEvent("input", {
+          bubbles: true,
+          cancelable: true,
+          data: value,
+          inputType: "insertText",
+        })
+      );
+    }
+
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    input.dispatchEvent(new Event("keyup", { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { key: "0", bubbles: true }));
+  }
+
+  function findGreenCallButton() {
+    // Search all visible clickable elements (including div/span/button/a/ion-button)
+    // for ZIWO's signature circular green Call button
+    const elements = allDeepElements("button, [role='button'], a, div, span, ion-button, ion-fab-button");
+    const greenCandidates = [];
+
+    for (const el of elements) {
+      if (el.disabled || el.getAttribute("aria-disabled") === "true") continue;
+      if (isExcludedButton(el)) continue;
+
+      const style = window.getComputedStyle(el);
+      if (!isGreenColor(style.backgroundColor)) continue;
+
+      const rect = el.getBoundingClientRect();
+      // Must be button-sized (not a tiny green online status dot like 8x8, and not a full-width banner)
+      if (rect.width < 34 || rect.height < 34 || rect.width > 160 || rect.height > 110) continue;
+
+      // Ignore the country flag icon in the top-left corner (top < 120, left < 120)
+      if (rect.top < 120 && rect.left < 120) continue;
+
+      const isCircular = Math.abs(rect.width - rect.height) <= 12;
+      const hasIcon = Boolean(el.querySelector("svg, mat-icon, i, img, path"));
+      const isClickable =
+        el.tagName === "BUTTON" ||
+        el.tagName === "A" ||
+        el.getAttribute("role") === "button" ||
+        style.cursor === "pointer";
+
+      if (!isClickable && !hasIcon) continue;
+
+      // Score candidates: circular + icon + centered horizontally + lower half of dialer
+      const centerOffset = Math.abs(rect.left + rect.width / 2 - window.innerWidth / 2);
+      let score = 0;
+      if (isCircular) score += 40;
+      if (hasIcon) score += 30;
+      if (isClickable) score += 20;
+      if (rect.top > 180) score += 25;
+      if (centerOffset < 80) score += 25;
+      if (el.tagName === "BUTTON") score += 15;
+
+      greenCandidates.push({ el, score });
+    }
+
+    if (greenCandidates.length === 0) return null;
+
+    // Prefer highest score; if two elements wrap each other, prefer the button or innermost match
+    greenCandidates.sort((a, b) => b.score - a.score);
+    const top = greenCandidates[0].el;
+
+    // If top is a non-button wrapper containing a green button, click the button
+    const innerBtn = top.querySelector("button:not(:disabled)");
+    if (innerBtn && isVisible(innerBtn)) return innerBtn;
+    return top;
   }
 
   function findCallButton(inputEl) {
+    // Priority 1: ZIWO's signature green circular Call button!
+    const greenBtn = findGreenCallButton();
+    if (greenBtn) return greenBtn;
+
+    // Priority 2: Explicit call button selectors (strictly excluding caller-id / nav / end-call)
     const explicitSelectors = [
-      'button[aria-label*="call" i]',
-      'button[aria-label*="dial" i]',
-      'button[title*="call" i]',
-      'button[title*="dial" i]',
-      'button[data-testid*="call" i]',
-      'button[data-testid*="dial" i]',
-      'button[class*="call-btn" i]',
       'button[class*="start-call" i]',
       'button[class*="make-call" i]',
+      'button[class*="call-btn" i]',
       'button[class*="dial-btn" i]',
       'button[class*="btn-call" i]',
-      '[class*="dialpad" i] button[type="submit"]',
-      '[class*="dialer" i] button[type="submit"]',
+      'button[data-testid*="start-call" i]',
+      'button[data-testid*="make-call" i]',
+      'button[aria-label="Call" i]',
+      'button[title="Call" i]',
     ];
 
     const explicit = queryDeepVisible(explicitSelectors).filter(
@@ -302,30 +406,11 @@
     );
     if (explicit.length > 0) return explicit[0];
 
-    // Check buttons containing Material / FA / SVG phone icon (especially green call buttons!)
+    // Priority 3: Material / FontAwesome phone icon button (not in nav bar, not caller-id)
     const allButtons = allDeepElements("button, [role='button']").filter(
       (btn) => !btn.disabled && !isExcludedButton(btn)
     );
 
-    // Priority 1: Green button with phone/call icon or text
-    const greenPhoneBtn = allButtons.find((btn) => {
-      const style = window.getComputedStyle(btn);
-      const isGreen = isGreenColor(style.backgroundColor) || isGreenColor(style.color);
-      if (!isGreen) return false;
-      const html = (btn.innerHTML || "").toLowerCase();
-      const txt = (btn.textContent || "").trim().toLowerCase();
-      return (
-        txt === "call" ||
-        txt === "dial" ||
-        txt === "اتصال" ||
-        html.includes("phone") ||
-        html.includes("call") ||
-        Boolean(btn.querySelector("svg, mat-icon, i"))
-      );
-    });
-    if (greenPhoneBtn) return greenPhoneBtn;
-
-    // Priority 2: Material icon "call" / "phone" / "local_phone" or FA ".fa-phone"
     const iconPhoneBtn = allButtons.find((btn) => {
       const mat = btn.querySelector("mat-icon, .material-icons, .material-icons-outlined");
       if (mat) {
@@ -340,7 +425,6 @@
     });
     if (iconPhoneBtn) return iconPhoneBtn;
 
-    // Priority 3: Button inside the same form or immediately near the keypad
     if (inputEl) {
       const form = inputEl.closest("form");
       if (form) {
@@ -349,20 +433,44 @@
       }
     }
 
-    const keypad = findKeypadContainer();
-    if (keypad && keypad.parentElement) {
-      const nearby = Array.from(keypad.parentElement.querySelectorAll("button, [role='button']")).filter(
-        (btn) =>
-          isVisible(btn) &&
-          !btn.disabled &&
-          !isExcludedButton(btn) &&
-          !/^[0-9*#+$]$/.test((btn.textContent || "").trim())
-      );
-      const greenNearby = nearby.find((b) => isGreenColor(window.getComputedStyle(b).backgroundColor));
-      if (greenNearby) return greenNearby;
-    }
-
     return null;
+  }
+
+  function clickElementReliably(el) {
+    el.focus?.();
+    const opts = { bubbles: true, cancelable: true, view: window };
+    el.dispatchEvent(new MouseEvent("pointerdown", opts));
+    el.dispatchEvent(new MouseEvent("mousedown", opts));
+    el.dispatchEvent(new MouseEvent("pointerup", opts));
+    el.dispatchEvent(new MouseEvent("mouseup", opts));
+    el.click();
+  }
+
+  function tryDialViaKeypad(phoneNumber) {
+    const keypad = findKeypadContainer();
+    if (!keypad) return false;
+
+    const keyButtons = Array.from(keypad.querySelectorAll("button, [role='button'], div, span")).filter(
+      (el) => isVisible(el) && el.children.length <= 2
+    );
+    const map = new Map();
+    keyButtons.forEach((btn) => {
+      const firstLine = (btn.textContent || "").trim().split(/\s+/)[0];
+      if (/^[0-9*#+]$/.test(firstLine) && !map.has(firstLine)) {
+        map.set(firstLine, btn);
+      }
+    });
+
+    if (map.size < 10) return false;
+    let clicked = 0;
+    for (const ch of phoneNumber) {
+      const btn = map.get(ch);
+      if (btn) {
+        clickElementReliably(btn);
+        clicked++;
+      }
+    }
+    return clicked >= 3;
   }
 
   async function copyToClipboard(text) {
@@ -386,46 +494,18 @@
     }
   }
 
-  function tryDialViaKeypad(phoneNumber) {
-    const keypad = findKeypadContainer();
-    if (!keypad) return false;
-
-    const keyButtons = Array.from(keypad.querySelectorAll("button, [role='button'], .digit, .key")).filter(
-      isVisible
-    );
-    const map = new Map();
-    keyButtons.forEach((btn) => {
-      const txt = (btn.textContent || "").trim();
-      const firstChar = txt.charAt(0);
-      if (/^[0-9*#+]$/.test(firstChar) && !map.has(firstChar)) {
-        map.set(firstChar, btn);
-      }
-    });
-
-    if (map.size < 10) return false;
-    let clicked = 0;
-    for (const ch of phoneNumber) {
-      const btn = map.get(ch);
-      if (btn) {
-        btn.click();
-        clicked++;
-      }
-    }
-    return clicked >= 3;
-  }
-
   window.__ziwoQuickDial = async function (phoneNumber, { autoDial = true, showFeedback = true } = {}) {
     const copied = window.top === window ? await copyToClipboard(phoneNumber) : false;
 
     let input = findDialInput();
     if (!input && tryOpenDialpad()) {
-      await new Promise((r) => setTimeout(r, 420));
+      await new Promise((r) => setTimeout(r, 450));
       input = findDialInput();
     }
 
     let filled = false;
     if (input) {
-      setNativeInputValue(input, phoneNumber);
+      fillPhoneInput(input, phoneNumber);
       filled = true;
     } else if (tryDialViaKeypad(phoneNumber)) {
       filled = true;
@@ -440,40 +520,31 @@
       return { dialed: false, filled: true, copied };
     }
 
-    // Give SPA reactive validation a brief moment to enable the call button
-    await new Promise((r) => setTimeout(r, 200));
+    // Wait briefly for ZIWO / Angular validation to enable the green Call button
+    let callBtn = null;
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, i === 0 ? 220 : 180));
+      callBtn = findCallButton(input);
+      if (callBtn) break;
+    }
 
-    const callBtn = findCallButton(input);
     if (callBtn) {
-      callBtn.click();
+      clickElementReliably(callBtn);
       if (showFeedback) showOverlayToast(`Calling ${phoneNumber}...`, "success");
-      return { dialed: true, filled: true, copied, method: "button_click" };
+      return { dialed: true, filled: true, copied, method: "green_call_button" };
     }
 
     if (input) {
-      // Fallback: trigger Enter on input
       input.focus();
       input.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })
       );
       input.dispatchEvent(
-        new KeyboardEvent("keypress", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })
-      );
-      input.dispatchEvent(
         new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true })
       );
-
-      const form = input.closest("form");
-      if (form && typeof form.requestSubmit === "function") {
-        try {
-          form.requestSubmit();
-        } catch {
-          // ignore
-        }
-      }
     }
 
-    if (showFeedback) showOverlayToast(`Filled ${phoneNumber} — press Call if needed`, "info");
+    if (showFeedback) showOverlayToast(`Filled ${phoneNumber} — tap green Call button`, "warn");
     return { dialed: false, filled: true, copied, method: "enter_fallback" };
   };
 
