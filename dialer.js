@@ -1,6 +1,5 @@
 (() => {
   function showOverlayToast(text, tone = "info") {
-    if (window.top !== window) return;
     const id = "__ziwo_quick_dock_toast";
     let el = document.getElementById(id);
     if (!el) {
@@ -549,4 +548,48 @@
   };
 
   window.__ziwoShowToast = showOverlayToast;
+
+  // Support automatic Click-to-Call when ZIWO is running inside Chrome's Side Panel iframe
+  const SIDEPANEL_DIAL_KEY = "pending_sidepanel_dial";
+  if (
+    window.top !== window &&
+    !window.__ziwoSidePanelListenerRegistered &&
+    typeof chrome !== "undefined" &&
+    chrome.storage &&
+    chrome.storage.local
+  ) {
+    window.__ziwoSidePanelListenerRegistered = true;
+    let lastHandledId = null;
+
+    async function handleSidePanelDial(payload) {
+      if (!payload || !payload.number || payload.id === lastHandledId) return;
+      if (payload.createdAt && Date.now() - payload.createdAt > 25000) return;
+      lastHandledId = payload.id;
+
+      // Poll briefly if the Side Panel iframe just mounted
+      for (let i = 0; i < 12; i++) {
+        const res = await window.__ziwoQuickDial(payload.number, {
+          autoDial: payload.autoDial !== false,
+          showFeedback: true,
+        });
+        if (res && (res.dialed || res.filled)) {
+          chrome.storage.local.remove(SIDEPANEL_DIAL_KEY);
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 450));
+      }
+    }
+
+    chrome.storage.local.get(SIDEPANEL_DIAL_KEY, (res) => {
+      if (res && res[SIDEPANEL_DIAL_KEY]) {
+        handleSidePanelDial(res[SIDEPANEL_DIAL_KEY]);
+      }
+    });
+
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === "local" && changes[SIDEPANEL_DIAL_KEY] && changes[SIDEPANEL_DIAL_KEY].newValue) {
+        handleSidePanelDial(changes[SIDEPANEL_DIAL_KEY].newValue);
+      }
+    });
+  }
 })();

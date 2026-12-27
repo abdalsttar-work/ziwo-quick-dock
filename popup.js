@@ -1,13 +1,21 @@
 (() => {
   const SETTINGS_KEY = "ziwo_settings";
 
-  let settings = { url: "", autoDial: true, theme: "auto" };
+  let settings = { url: "", autoDial: true, theme: "auto", displayMode: "window" };
   let isRunning = false;
   let toastTimer = null;
+  let currentWindowId = null;
+
+  if (typeof chrome !== "undefined" && chrome.windows && chrome.windows.getCurrent) {
+    chrome.windows.getCurrent((win) => {
+      if (win) currentWindowId = win.id;
+    });
+  }
 
   // DOM
   const statusPill = document.getElementById("statusPill");
   const statusLabel = document.getElementById("statusLabel");
+  const sidePanelBtn = document.getElementById("sidePanelBtn");
   const headerShortcutBtn = document.getElementById("headerShortcutBtn");
   const themeBtn = document.getElementById("themeBtn");
   const themeIcon = document.getElementById("themeIcon");
@@ -31,6 +39,7 @@
   const backBtn = document.getElementById("backBtn");
   const urlInput = document.getElementById("urlInput");
   const autoDialToggle = document.getElementById("autoDialToggle");
+  const modeBtns = Array.from(document.querySelectorAll(".mode-btn"));
   const presetBtns = Array.from(document.querySelectorAll(".preset-btn"));
   const shortcutBtn = document.getElementById("shortcutBtn");
   const settingsShortcutSub = document.getElementById("settingsShortcutSub");
@@ -107,12 +116,46 @@
     }
   }
 
+  function updateModeButtons() {
+    const mode = settings.displayMode || "window";
+    modeBtns.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mode === mode);
+    });
+  }
+
+  function openZiwoSidePanelSync() {
+    if (!chrome.sidePanel || !chrome.sidePanel.open) {
+      showToast("Side Panel requires Chrome 116+");
+      return false;
+    }
+    if (currentWindowId !== null) {
+      chrome.sidePanel.open({ windowId: currentWindowId }).catch(() => {});
+      return true;
+    }
+    chrome.windows.getCurrent((win) => {
+      if (win) chrome.sidePanel.open({ windowId: win.id }).catch(() => {});
+    });
+    return true;
+  }
+
   function updateStatusUI(status) {
     isRunning = Boolean(status.running);
+    const isSidePanelMode = (settings.displayMode || "window") === "sidepanel";
     statusPill.classList.toggle("live", isRunning);
-    statusLabel.textContent = isRunning ? (status.minimized ? "Running (Hidden)" : "Running") : "Standby";
-    openBtnLabel.textContent = isRunning ? "Bring ZIWO to Front" : "Open ZIWO";
-    minimizeBtn.classList.toggle("hidden", !isRunning || status.minimized);
+    statusLabel.textContent = isRunning
+      ? status.minimized
+        ? "Running (Hidden)"
+        : "Running"
+      : isSidePanelMode
+        ? "Side Panel Mode"
+        : "Standby";
+    openBtnLabel.textContent = isSidePanelMode
+      ? "Open ZIWO Side Panel"
+      : isRunning
+        ? "Bring ZIWO to Front"
+        : "Open ZIWO";
+    minimizeBtn.classList.toggle("hidden", isSidePanelMode || !isRunning || status.minimized);
+    updateModeButtons();
 
     const w = status.bounds && status.bounds.width;
     presetBtns.forEach((btn) => {
@@ -151,7 +194,24 @@
   }
 
   // Events
+  sidePanelBtn.addEventListener("click", () => {
+    if (!normalizeUrl(settings.url)) {
+      showToast("Set your ZIWO URL first");
+      showView("settings");
+      return;
+    }
+    if (openZiwoSidePanelSync()) {
+      window.close();
+    }
+  });
+
   openBtn.addEventListener("click", async () => {
+    if ((settings.displayMode || "window") === "sidepanel") {
+      if (openZiwoSidePanelSync()) {
+        window.close();
+      }
+      return;
+    }
     await chrome.runtime.sendMessage({ type: "OPEN_OR_FOCUS" });
     window.close();
   });
@@ -169,6 +229,9 @@
     if (!raw) {
       dialInput.focus();
       return;
+    }
+    if ((settings.displayMode || "window") === "sidepanel") {
+      openZiwoSidePanelSync();
     }
     const res = await chrome.runtime.sendMessage({ type: "DIAL_NUMBER", number: raw });
     if (res && res.ok) {
@@ -200,6 +263,19 @@
     const next = order[(order.indexOf(settings.theme) + 1) % order.length];
     applyTheme(next);
     await chrome.storage.sync.set({ [SETTINGS_KEY]: settings });
+  });
+
+  modeBtns.forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      settings.displayMode = btn.dataset.mode;
+      updateModeButtons();
+      await chrome.storage.sync.set({ [SETTINGS_KEY]: settings });
+      showToast(
+        settings.displayMode === "sidepanel" ? "Default mode: Side Panel" : "Default mode: Floating Window"
+      );
+      const res = await chrome.runtime.sendMessage({ type: "GET_STATUS" });
+      if (res) updateStatusUI(res);
+    });
   });
 
   presetBtns.forEach((btn) => {

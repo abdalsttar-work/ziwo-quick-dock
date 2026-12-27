@@ -497,13 +497,14 @@ body {
   transform: translateX(16px);
 }
 
-/* Presets */
-.preset-row {
+/* Mode & Presets */
+.mode-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 6px;
 }
 
+.mode-btn,
 .preset-btn {
   height: 30px;
   border: 1px solid var(--border);
@@ -517,16 +518,24 @@ body {
   transition: all 0.15s ease;
 }
 
+.mode-btn:hover,
 .preset-btn:hover {
   border-color: var(--accent);
   color: var(--text);
 }
 
+.mode-btn.active,
 .preset-btn.active {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent-text);
   font-weight: 600;
+}
+
+.preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 
 .btn-subtle {

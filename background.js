@@ -1,6 +1,7 @@
 const SETTINGS_KEY = "ziwo_settings";
 const BOUNDS_KEY = "ziwo_bounds";
 const STATE_KEY = "ziwo_window_state";
+const SIDEPANEL_DIAL_KEY = "pending_sidepanel_dial";
 
 const MENU_CALL_SELECTION = "ziwo_call_selection";
 const MENU_CALL_LINK = "ziwo_call_link";
@@ -9,6 +10,7 @@ const DEFAULT_SETTINGS = {
   url: "",
   autoDial: true,
   theme: "auto",
+  displayMode: "window",
 };
 
 const DEFAULT_BOUNDS = {
@@ -17,6 +19,25 @@ const DEFAULT_BOUNDS = {
 };
 
 let boundsSaveTimer = null;
+let cachedDisplayMode = "window";
+
+async function syncDisplayModeCache() {
+  try {
+    const res = await chrome.storage.sync.get(SETTINGS_KEY);
+    cachedDisplayMode = (res[SETTINGS_KEY] && res[SETTINGS_KEY].displayMode) || "window";
+  } catch {
+    cachedDisplayMode = "window";
+  }
+}
+
+syncDisplayModeCache();
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "sync" && changes[SETTINGS_KEY]) {
+    const next = changes[SETTINGS_KEY].newValue || {};
+    cachedDisplayMode = next.displayMode || "window";
+  }
+});
 
 // --- Helpers ---
 
@@ -377,20 +398,59 @@ chrome.runtime.onStartup.addListener(() => {
   setupContextMenus();
 });
 
-chrome.contextMenus.onClicked.addListener(async (info) => {
-  if (info.menuItemId === MENU_CALL_SELECTION && info.selectionText) {
-    await dialNumberInZiwo(info.selectionText);
-  } else if (info.menuItemId === MENU_CALL_LINK && info.linkUrl) {
-    await dialNumberInZiwo(info.linkUrl);
+async function queueSidePanelDial(rawNumber) {
+  const number = extractPhoneNumber(rawNumber);
+  if (!number) return { ok: false, error: "invalid_number" };
+
+  const settings = await getSettings();
+  if (!normalizeZiwoUrl(settings.url)) {
+    return { ok: false, error: "needs_setup" };
   }
+
+  await chrome.storage.local.set({
+    [SIDEPANEL_DIAL_KEY]: {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      number,
+      autoDial: settings.autoDial !== false,
+      createdAt: Date.now(),
+    },
+  });
+
+  return { ok: true, number, mode: "sidepanel" };
+}
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  const raw =
+    info.menuItemId === MENU_CALL_SELECTION
+      ? info.selectionText
+      : info.menuItemId === MENU_CALL_LINK
+        ? info.linkUrl
+        : "";
+  if (!raw) return;
+
+  if (cachedDisplayMode === "sidepanel" && chrome.sidePanel && chrome.sidePanel.open && tab && tab.windowId) {
+    // Open side panel synchronously to preserve Chrome's user gesture requirement
+    chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+    queueSidePanelDial(raw);
+    return;
+  }
+
+  dialNumberInZiwo(raw);
 });
 
 // --- Keyboard Shortcut ---
 
-chrome.commands.onCommand.addListener(async (command) => {
-  if (command === "toggle-ziwo") {
-    await openOrFocusZiwo({ toggleIfFocused: true });
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (command !== "toggle-ziwo") return;
+
+  if (cachedDisplayMode === "sidepanel" && chrome.sidePanel && chrome.sidePanel.open && tab && tab.windowId) {
+    chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {
+      openOrFocusZiwo({ toggleIfFocused: true });
+    });
+    return;
   }
+
+  openOrFocusZiwo({ toggleIfFocused: true });
 });
 
 // --- Remember Window Size & Position ---
@@ -473,6 +533,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     }
 
     if (msg.type === "DIAL_NUMBER") {
+      const settings = await getSettings();
+      if (settings.displayMode === "sidepanel" && !msg.forceWindow) {
+        const res = await queueSidePanelDial(msg.number);
+        sendResponse(res);
+        return;
+      }
       const res = await dialNumberInZiwo(msg.number);
       sendResponse(res);
       return;

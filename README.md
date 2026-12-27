@@ -12,6 +12,9 @@ ZIWO relies on active WebRTC audio and microphone permissions. Unlike a standard
 
 ## Features
 
+- **Floating Window OR Full-Height Side Panel:**
+  - Click the **Side Panel** icon in the header anytime to dock ZIWO at full browser height alongside your tabs (with microphone & Click-to-Call support), or choose **Side Panel** as your default mode in **Settings (⚙)**.
+  - Prefer a multi-window floating popup? Keep **Floating Window** mode (or click the pop-out icon `↗` inside the Side Panel anytime).
 - **Show / Hide from Anywhere (`Alt + Shift + Z`):**
   - Press once from any Chrome window or tab to open or bring ZIWO straight to the front.
   - Press again while focused to minimize it cleanly without ending active calls.
